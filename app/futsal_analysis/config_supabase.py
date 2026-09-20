@@ -13,3 +13,21 @@ TABELLA_EVENTI = "eventi2627"
 
 def get_supabase_client() -> Client:
     return create_client(SUPABASE_URL, SUPABASE_KEY)
+
+
+def parse_in_casa(value, default: bool = True) -> bool:
+    """True = FMP in casa, False = trasferta. Valori assenti → default (casa)."""
+    if value is None or value == "":
+        return default
+    if isinstance(value, bool):
+        return value
+    testo = str(value).strip().lower()
+    if testo in {"0", "false", "no", "n", "trasferta", "away", "ospite"}:
+        return False
+    if testo in {"1", "true", "yes", "si", "sì", "casa", "home"}:
+        return True
+    return default
+
+
+def etichetta_sede(value, default: bool = True) -> str:
+    return "Casa" if parse_in_casa(value, default) else "Trasferta"

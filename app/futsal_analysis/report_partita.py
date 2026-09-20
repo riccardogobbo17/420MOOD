@@ -7,7 +7,7 @@ lavorabile anche senza far partire l'app.
 
 Struttura del PDF (A4 verticale, 2 pagine):
     1. Copertina + andamento partita + barre KPI + tipologie gol (torta)
-    2. Scheda giocatori + portieri
+    2. Confronto per tempo + scheda giocatori + portieri
 
 Il DataFrame in ingresso e' quello degli eventi con le colonne minuscole
 (evento, squadra, chi, esito, portiere, posizione). Se mancano 'Periodo' e
@@ -50,6 +50,7 @@ from .utils_eventi import (
     calcola_kpi_executive,
     calcola_stats_individuali,
     calcola_stats_portieri_individuali,
+    calcola_stats_squadra_scheda,
     calcola_tipologia_gol,
     mask_gol,
     mask_tiro,
@@ -113,8 +114,12 @@ def _assicura_font() -> None:
 COLORI_TIPOLOGIA = {
     "Costruzione": "#5a1838",
     "Transizione": "#c2185b",
+    "Palla Inattiva": "#f48fb1",
     "Palla inattiva": "#f48fb1",
     "Errore": "#880e4f",
+    "Az. Personale": "#ad1457",
+    "Tiro Libero": "#ec407a",
+    "Rigore": "#d81b60",
     "Autogol": "#ec407a",
     "non_taggato": "#fce4ec",
 }
@@ -129,6 +134,7 @@ class MetaPartita:
     data: str = ""
     casa: str = "FMP"
     categoria: str = "Prima Squadra"
+    in_casa: bool = True
 
 
 # =========================================================================
@@ -227,11 +233,13 @@ LARGHEZZA_ETICHETTA = 0.28
 PISTA_CHIARA = "#dedede"  # fondo grigio chiaro sotto i valori
 
 
-def _figura_confronto(kpi: dict, casa: str, ospite: str) -> plt.Figure:
+def _figura_confronto(kpi: dict, sinistra: str, destra: str,
+                      fmp_a_sinistra: bool = True) -> plt.Figure:
     """Pista piena in grigio chiaro; sopra, fucsia/grigio fino al valore.
 
     Conte: normalizzate sul max della coppia. Percentuali: ogni lato usa la
     propria scala 0-100% (pista piena = 100%).
+    FMP resta sempre fucsia, anche se sta a destra (trasferta).
     """
     noi, loro = kpi.get("Noi", {}), kpi.get("Loro", {})
     voci = [
@@ -245,35 +253,38 @@ def _figura_confronto(kpi: dict, casa: str, ospite: str) -> plt.Figure:
     fig, ax = plt.subplots(figsize=(7.0, altezza))
     meta = LARGHEZZA_PISTA / 2
     label_x = -meta - 0.04
+    col_sx, col_dx = (BLU, GRIGIO) if fmp_a_sinistra else (GRIGIO, BLU)
+    txt_sx, txt_dx = (BLU_SCURO, GRIGIO_SCURO) if fmp_a_sinistra else (GRIGIO_SCURO, BLU_SCURO)
 
     for y, (etichetta, v_noi, v_loro, pct) in enumerate(voci):
-        a = float(v_noi or 0)
-        b = float(v_loro or 0)
+        a, b = (v_noi, v_loro) if fmp_a_sinistra else (v_loro, v_noi)
+        a = float(a or 0)
+        b = float(b or 0)
         if pct:
-            len_noi = min(max(a, 0.0), 100.0) / 100.0 * meta
-            len_loro = min(max(b, 0.0), 100.0) / 100.0 * meta
+            len_sx = min(max(a, 0.0), 100.0) / 100.0 * meta
+            len_dx = min(max(b, 0.0), 100.0) / 100.0 * meta
         else:
             scala = max(a, b, 1.0)
-            len_noi = (a / scala) * meta
-            len_loro = (b / scala) * meta
+            len_sx = (a / scala) * meta
+            len_dx = (b / scala) * meta
 
         ax.barh(y, -meta, left=0, height=meta_barra, color=PISTA_CHIARA,
                 edgecolor="none", zorder=2)
         ax.barh(y, meta, left=0, height=meta_barra, color=PISTA_CHIARA,
                 edgecolor="none", zorder=2)
-        if len_noi > 0:
-            ax.barh(y, -len_noi, left=0, height=meta_barra, color=BLU,
+        if len_sx > 0:
+            ax.barh(y, -len_sx, left=0, height=meta_barra, color=col_sx,
                     edgecolor="none", zorder=3)
-        if len_loro > 0:
-            ax.barh(y, len_loro, left=0, height=meta_barra, color=GRIGIO,
+        if len_dx > 0:
+            ax.barh(y, len_dx, left=0, height=meta_barra, color=col_dx,
                     edgecolor="none", zorder=3)
 
-        ax.text(-meta + 0.03, y, _fmt(v_noi, pct),
+        ax.text(-meta + 0.03, y, _fmt(v_noi if fmp_a_sinistra else v_loro, pct),
                 ha="left", va="center", fontsize=7.5, fontweight="bold",
-                color=BLU_SCURO, zorder=5)
-        ax.text(meta - 0.03, y, _fmt(v_loro, pct),
+                color=txt_sx, zorder=5)
+        ax.text(meta - 0.03, y, _fmt(v_loro if fmp_a_sinistra else v_noi, pct),
                 ha="right", va="center", fontsize=7.5, fontweight="bold",
-                color=GRIGIO_SCURO, zorder=5)
+                color=txt_dx, zorder=5)
         ax.text(label_x, y, etichetta, ha="right", va="center",
                 fontsize=7.2, color=GRIGIO_SCURO, zorder=4)
 
@@ -285,10 +296,12 @@ def _figura_confronto(kpi: dict, casa: str, ospite: str) -> plt.Figure:
     for lato in ("top", "right", "bottom", "left"):
         ax.spines[lato].set_visible(False)
 
-    ax.text(-meta / 2, -0.88, casa.upper(), ha="center", va="center",
-            fontsize=9.5, fontweight="bold", color=BLU)
-    ax.text(meta / 2, -0.88, ospite.upper(), ha="center", va="center",
-            fontsize=9.5, fontweight="bold", color=GRIGIO_SCURO)
+    ax.text(-meta / 2, -0.88, sinistra.upper(), ha="center", va="center",
+            fontsize=9.5, fontweight="bold",
+            color=GRIGIO_SCURO)
+    ax.text(meta / 2, -0.88, destra.upper(), ha="center", va="center",
+            fontsize=9.5, fontweight="bold",
+            color=GRIGIO_SCURO)
 
     fig.tight_layout(pad=0.25)
     return fig
@@ -572,25 +585,45 @@ def _tabella(intestazioni: Sequence[str], righe: Sequence[Sequence[str]],
 # Pagine
 # =========================================================================
 
+def _lati_meta(meta: MetaPartita) -> tuple[str, str, bool]:
+    """(nome sinistra, nome destra, FMP è a sinistra)."""
+    avv = meta.avversario.title()
+    if meta.in_casa:
+        return meta.casa, avv, True
+    return avv, meta.casa, False
+
+
+def _punteggio_html(meta: MetaPartita, gol_noi: int, gol_loro: int) -> str:
+    """Nomi in nero; il fucsia resta sulle barre del confronto, non sulla scritta FMP."""
+    avv = meta.avversario.title()
+    fmp = f'<b>{meta.casa}</b>'
+    if meta.in_casa:
+        sx, dx = fmp, avv
+        gol_sx, gol_dx = gol_noi, gol_loro
+    else:
+        sx, dx = avv, fmp
+        gol_sx, gol_dx = gol_loro, gol_noi
+    return (
+        f'{sx}&nbsp;&nbsp;'
+        f'<font color="{FUCSIA}" size="18"><b>{gol_sx} – {gol_dx}</b></font>'
+        f'&nbsp;&nbsp;{dx}'
+    )
+
+
 def _pagina_executive(df, meta, kpi, stili, larghezza) -> List:
     elementi: List = []
     gol_casa = int(mask_gol(df, "Noi").sum())
     gol_ospite = int(mask_gol(df, "Loro").sum())
     avversario = meta.avversario.title()
+    sx, dx, fmp_sx = _lati_meta(meta)
 
     elementi.append(Paragraph(f"{meta.casa} MATCH REPORT", stili["brand"]))
     dettagli = [d for d in (meta.competizione, meta.data, meta.categoria) if d]
-    if dettagli:
-        elementi.append(Paragraph(" · ".join(dettagli), stili["meta"]))
+    dettagli.append("Casa" if meta.in_casa else "Trasferta")
+    elementi.append(Paragraph(" · ".join(dettagli), stili["meta"]))
     elementi.append(Spacer(1, 6))
 
-    # Risultato leggero, senza riquadro: "FMP  4 – 3  Avversario"
-    elementi.append(Paragraph(
-        f'{meta.casa}&nbsp;&nbsp;'
-        f'<font color="{FUCSIA}" size="18"><b>{gol_casa} – {gol_ospite}</b></font>'
-        f'&nbsp;&nbsp;{avversario}',
-        stili["punteggio"],
-    ))
+    elementi.append(Paragraph(_punteggio_html(meta, gol_casa, gol_ospite), stili["punteggio"]))
     elementi.append(Spacer(1, 4))
 
     # 1) Andamento (grandezza precedente)
@@ -608,7 +641,7 @@ def _pagina_executive(df, meta, kpi, stili, larghezza) -> List:
     elementi.append(Paragraph("CONFRONTO", stili["sezione"]))
     kpi_barre = _kpi_per_barre(kpi)
     elementi.append(_immagine(
-        _figura_confronto(kpi_barre, meta.casa, avversario), larghezza * 0.96,
+        _figura_confronto(kpi_barre, sx, dx, fmp_sx), larghezza * 0.96,
     ))
     elementi.append(Paragraph(
         "Precisione tiri = tiri in porta / tiri totali.",
@@ -692,6 +725,63 @@ def _blocco_timeline(df, meta, larghezza) -> Optional[Table]:
     )
 
 
+VOCI_PER_TEMPO = [
+    ("Gol", "gol", False),
+    ("Tiri", "tiri", False),
+    ("Tiri in porta", "tiri_in_porta", False),
+    ("Precisione tiri", "efficacia_tiro_pct", True),
+    ("Parate", "parate", False),
+    ("% Parate", "perc_parate", True),
+    ("Angoli", "angoli", False),
+    ("Laterali", "laterali", False),
+    ("Punizioni", "punizioni", False),
+    ("Ripartenze", "ripartenze", False),
+    ("Falli", "falli", False),
+    ("Timeout", "timeout", False),
+    ("Palle recuperate", "recuperi", False),
+    ("Palle perse", "perse", False),
+]
+
+
+def _kpi_per_periodo(df: pd.DataFrame) -> dict:
+    vuoto = {"Noi": {}, "Loro": {}}
+    if "Periodo" not in df.columns:
+        return {"Totale": _kpi_per_barre(calcola_kpi_executive(df)), "1T": vuoto, "2T": vuoto}
+    t1 = df[df["Periodo"] == "Primo tempo"]
+    t2 = df[df["Periodo"] == "Secondo tempo"]
+    return {
+        "Totale": _kpi_per_barre(calcola_kpi_executive(df)),
+        "1T": _kpi_per_barre(calcola_kpi_executive(t1)) if len(t1) else vuoto,
+        "2T": _kpi_per_barre(calcola_kpi_executive(t2)) if len(t2) else vuoto,
+    }
+
+
+def _blocco_per_tempo(df, meta, larghezza) -> Table:
+    """Confronto 1T / 2T / totale: usa i tag che il CSV Manzano ha completi."""
+    split = _kpi_per_periodo(df)
+    sx, dx, fmp_sx = _lati_meta(meta)
+    intestazioni = [
+        "",
+        f"1T {sx}", f"1T {dx}",
+        f"2T {sx}", f"2T {dx}",
+        f"Tot {sx}", f"Tot {dx}",
+    ]
+    lato_sx, lato_dx = ("Noi", "Loro") if fmp_sx else ("Loro", "Noi")
+    righe = []
+    for etichetta, chiave, pct in VOCI_PER_TEMPO:
+        def cella(blocco, lato, k=chiave, p=pct):
+            return _fmt((blocco.get(lato) or {}).get(k), p)
+        righe.append([
+            etichetta,
+            cella(split["1T"], lato_sx), cella(split["1T"], lato_dx),
+            cella(split["2T"], lato_sx), cella(split["2T"], lato_dx),
+            cella(split["Totale"], lato_sx), cella(split["Totale"], lato_dx),
+        ])
+    prima = larghezza * 0.22
+    resto = (larghezza - prima) / 6
+    return _tabella(intestazioni, righe, [prima] + [resto] * 6)
+
+
 PRECISIONE_TIRO = "__precisione__"
 
 # (etichetta colonna, chiave nelle stats individuali) nell'ordine di stampa
@@ -703,7 +793,8 @@ COLONNE_GIOCATORE = [
     ("Prec. %", PRECISIONE_TIRO),
     ("Fuori", "tiri_fuori"),
     ("Pali", "palo_traversa"),
-    ("Ribatt.", "tiri_ribattuti_noi"),
+    ("Rib. fatti", "tiri_ribattuti"),
+    ("Rib. subiti", "tiri_ribattuti_noi"),
     ("Perse", "palle_perse"),
     ("Recup.", "palle_recuperate"),
     ("Falli F", "falli_fatti"),
@@ -719,21 +810,18 @@ def _precisione_tiro(stats: dict) -> Optional[float]:
     return round(stats.get("tiri_in_porta_totali", 0) / tiri * 100, 1)
 
 
-def _colonne_attive(individuali: dict):
-    """Colonne con almeno un valore, piu' l'elenco di quelle scartate.
-
-    Molti eventi del tagging 2026/27 non hanno il campo 'Chi' compilato
-    (recuperi, falli): mostrarne la colonna vorrebbe dire stampare una fila di
-    zeri. Il filtro e' dinamico, cosi' se il tagging si arricchisce le colonne
-    ricompaiono da sole.
-    """
+def _colonne_attive(individuali: dict, totali: Optional[dict] = None):
+    """Colonne con almeno un valore di squadra o su un giocatore."""
     def accessore(campo):
         return lambda stats: stats.get(campo, 0)
 
     attive, scartate = [], []
+    fonti = list(individuali.values())
+    if totali:
+        fonti.append(totali)
     for etichetta, campo in COLONNE_GIOCATORE:
         chiave_test = "tiri_totali" if campo == PRECISIONE_TIRO else campo
-        if any(stats.get(chiave_test, 0) for stats in individuali.values()):
+        if any(stats.get(chiave_test, 0) for stats in fonti):
             if campo == PRECISIONE_TIRO:
                 attive.append((etichetta, _precisione_tiro, True))
             else:
@@ -743,31 +831,36 @@ def _colonne_attive(individuali: dict):
     return attive, scartate
 
 
+def _nomi_portieri(df, portieri: dict) -> set:
+    nomi = {str(n).strip().lower() for n in portieri}
+    if "portiere" in df.columns:
+        nomi |= {
+            str(n).strip().lower()
+            for n in df["portiere"].dropna().unique()
+            if str(n).strip()
+        }
+    return nomi
+
+
 def _pagina_giocatori(df, meta, stili, larghezza) -> List:
     elementi: List = [Paragraph("SCHEDA GIOCATORI", stili["sezione"])]
 
     individuali = calcola_stats_individuali(df, by_zona=False)
+    totali = calcola_stats_squadra_scheda(df)
+    portieri = calcola_stats_portieri_individuali(df, by_zona=False)
+    nomi_portieri = _nomi_portieri(df, portieri)
     if individuali:
-        colonne, scartate = _colonne_attive(individuali)
+        colonne, _scartate = _colonne_attive(individuali, totali)
 
-        # Ordina per contributo offensivo, poi per volume di gioco.
         def chiave(voce):
-            nome, stats = voce
-            return (
-                -(stats.get("gol_fatti", 0) + stats.get("assist", 0)),
-                -stats.get("tiri_totali", 0),
-                -stats.get("palle_recuperate", 0),
-                nome,
-            )
+            nome = voce[0]
+            return (1 if nome.lower() in nomi_portieri else 0, nome.lower())
 
         righe = [
             [nome.title()] + [_fmt(leggi(stats), pct) for _, leggi, pct in colonne]
             for nome, stats in sorted(individuali.items(), key=chiave)
         ]
 
-        campi = {c for _, c in COLONNE_GIOCATORE if c != PRECISIONE_TIRO}
-        totali = {campo: sum(s.get(campo, 0) for s in individuali.values())
-                  for campo in campi}
         righe.append(["TOTALE"] + [_fmt(leggi(totali), pct) for _, leggi, pct in colonne])
 
         prima = larghezza * 0.16
@@ -783,19 +876,9 @@ def _pagina_giocatori(df, meta, stili, larghezza) -> List:
             ("LINEABOVE", (0, -1), (-1, -1), 0.8, colors.HexColor(GRIGIO)),
         ]))
         elementi.append(tabella)
-
-        nota = ("Ordinamento per gol + assist. Prec. % = tiri in porta sul totale "
-                "dei tiri. Ribatt. = tiri avversari ribattuti dal giocatore.")
-        if scartate:
-            nota += (" Colonne non mostrate perché il campo Chi non è taggato su "
-                     f"questi eventi: {', '.join(scartate)}.")
-        nota += (" Senza il tagging del quartetto i gol subiti non sono più "
-                 "attribuibili ai giocatori di movimento.")
-        elementi.append(Paragraph(nota, stili["nota"]))
     else:
         elementi.append(Paragraph("Nessun evento individuale taggato.", stili["meta"]))
 
-    portieri = calcola_stats_portieri_individuali(df, by_zona=False)
     if portieri:
         righe = [[
             nome.title(),
@@ -810,10 +893,14 @@ def _pagina_giocatori(df, meta, stili, larghezza) -> List:
             _tabella(
                 ["Portiere", "Parate", "Gol subiti", "Tiri in porta subiti", "% Parate"],
                 righe,
-                [larghezza * 0.22, larghezza * 0.14, larghezza * 0.16,
-                 larghezza * 0.28, larghezza * 0.20],
+                [larghezza * 0.22, larghezza * 0.14, larghezza * 0.18,
+                 larghezza * 0.28, larghezza * 0.18],
             ),
         ]))
+
+    elementi.append(Spacer(1, 12))
+    elementi.append(Paragraph("CONFRONTO PER TEMPO", stili["sezione"]))
+    elementi.append(_blocco_per_tempo(df, meta, larghezza))
     return elementi
 
 
@@ -821,8 +908,13 @@ def _pagina_giocatori(df, meta, stili, larghezza) -> List:
 # Ingresso pubblico
 # =========================================================================
 
-def genera_report_partita(df: pd.DataFrame, meta: MetaPartita) -> bytes:
-    """Costruisce il PDF del report partita e ne restituisce i byte."""
+def genera_report_partita(df: pd.DataFrame, meta: MetaPartita,
+                         solo_copertina: bool = False) -> bytes:
+    """Costruisce il PDF del report partita e ne restituisce i byte.
+
+    Con solo_copertina=True (tagging Live) esce solo la prima pagina,
+    senza scheda giocatori / portieri / confronto per tempo.
+    """
     df = prepara_dataframe(df)
     kpi = calcola_kpi_executive(df)
     if "tipologia_gol" not in kpi:
@@ -844,11 +936,9 @@ def genera_report_partita(df: pd.DataFrame, meta: MetaPartita) -> bytes:
 
     elementi: List = []
     elementi += _pagina_executive(df, meta, kpi, stili, larghezza)
-    # Pagina andamento/timeline rimossa: l'andamento e' in prima pagina.
-    # elementi.append(PageBreak())
-    # elementi += _pagina_andamento(df, meta, stili, larghezza)
-    elementi.append(PageBreak())
-    elementi += _pagina_giocatori(df, meta, stili, larghezza)
+    if not solo_copertina:
+        elementi.append(PageBreak())
+        elementi += _pagina_giocatori(df, meta, stili, larghezza)
 
     documento.build(elementi, onLaterPages=_pie_pagina, onFirstPage=_pie_pagina)
     buffer.seek(0)

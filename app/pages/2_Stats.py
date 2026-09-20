@@ -5,7 +5,7 @@ from matplotlib import cm
 import matplotlib.pyplot as plt
 
 # Moduli locali
-from futsal_analysis.config_supabase import get_supabase_client, TABELLA_PARTITE, TABELLA_EVENTI
+from futsal_analysis.config_supabase import get_supabase_client, TABELLA_PARTITE, TABELLA_EVENTI, parse_in_casa
 from futsal_analysis.utils_time import *
 from futsal_analysis.utils_eventi import *
 from futsal_analysis.dashboard_utils import render_panoramica_stagione
@@ -99,13 +99,19 @@ if not competizioni_scelte:
 # Filtra partite per le competizioni selezionate
 partite_filtrate = [p for p in partite if p['competizione'] in competizioni_scelte]
 
+sede_scelta = st.radio("Sede", ["Tutte", "Casa", "Trasferta"], horizontal=True, key="sede_select")
+if sede_scelta == "Casa":
+    partite_filtrate = [p for p in partite_filtrate if parse_in_casa(p.get("in_casa"), True)]
+elif sede_scelta == "Trasferta":
+    partite_filtrate = [p for p in partite_filtrate if not parse_in_casa(p.get("in_casa"), True)]
+
 if not partite_filtrate:
-    st.warning(f"Nessuna partita trovata per le competizioni selezionate: {', '.join(competizioni_scelte)}.")
+    st.warning("Nessuna partita per i filtri selezionati (competizione / sede).")
     st.stop()
 
 # --- Carica eventi per tutte le partite filtrate ---
 competizioni_label = ", ".join(competizioni_scelte)
-st.info(f"Caricamento dati per {len(partite_filtrate)} partite nelle competizioni: {competizioni_label}.")
+st.info(f"Caricamento dati per {len(partite_filtrate)} partite ({competizioni_label}, {sede_scelta.lower()}).")
 
 # Carica eventi: una query per ogni partita
 partite_ids = [p['id'] for p in partite_filtrate]
@@ -643,10 +649,10 @@ if "Top 5" in tab_names:
             ('tiri_in_porta_totali', 'Tiri in Porta', False),
             ('precisione_tiri', 'Precisione Tiri (%)', True),  # Calcolata: tiri_in_porta / tiri_totali * 100
             ('tiri_fuori', 'Tiri Fuori', False),
-            ('tiri_ribattuti', 'Tiri Ribattuti', False),
+            ('tiri_ribattuti', 'Tiri fatti ribattuti', False),
             ('palo_traversa', 'Palo/Traversa', False),
             ('palle_perse', 'Palle Perse', False),
-            ('tiri_ribattuti_noi', 'Tiri Ribattuti da Noi', False),
+            ('tiri_ribattuti_noi', 'Tiri subiti ribattuti', False),
             ('palle_recuperate', 'Palle Recuperate', False),
             ('falli_fatti', 'Falli Fatti', False),
             ('falli_subiti', 'Falli Subiti', False),

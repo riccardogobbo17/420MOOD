@@ -3,7 +3,7 @@ import pandas as pd
 import os
 
 # Moduli locali
-from futsal_analysis.config_supabase import get_supabase_client, TABELLA_PARTITE, TABELLA_EVENTI
+from futsal_analysis.config_supabase import get_supabase_client, TABELLA_PARTITE, TABELLA_EVENTI, etichetta_sede
 from futsal_analysis.utils_time import *
 from futsal_analysis.utils_eventi import *
 from futsal_analysis.dashboard_utils import render_panoramica_stagione
@@ -133,7 +133,7 @@ for partita in ultime_5:
     with col_data:
         st.markdown(f"**{partita['data']}**")
     with col_avv:
-        st.markdown(f"vs **{partita['avversario'].title()}**")
+        st.markdown(f"vs **{partita['avversario'].title()}** · {etichetta_sede(partita.get('in_casa'))}")
     with col_ris:
         st.markdown(f"""
         <div style="background-color: {color}; padding: 8px; border-radius: 5px; text-align: center;">

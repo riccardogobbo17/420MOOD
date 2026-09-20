@@ -19,7 +19,17 @@ import pandas as pd
 # =========================================================================
 
 ESITI_IN_PORTA = ['Parata', 'Gol', 'Palo']
-TIPOLOGIE_GOL = ['Costruzione', 'Transizione', 'Palla inattiva', 'Errore', 'Autogol']
+# Allineate agli esiti Gol di attributi.json (tagger 2026/27).
+TIPOLOGIE_GOL = [
+    'Costruzione', 'Transizione', 'Palla Inattiva', 'Errore',
+    'Az. Personale', 'Rigore', 'Tiro Libero', 'Autogol',
+]
+_ALIAS_TIPOLOGIA = {
+    'palla inattiva': 'Palla Inattiva',
+    'tiro libero': 'Tiro Libero',
+    'az. personale': 'Az. Personale',
+    'azione personale': 'Az. Personale',
+}
 
 
 def _col(df, name):
@@ -29,13 +39,25 @@ def _col(df, name):
     return df[name].fillna('').astype(str).str.strip()
 
 
+def _norm_tipologia(valore) -> str:
+    testo = str(valore or '').strip()
+    if not testo:
+        return ''
+    return _ALIAS_TIPOLOGIA.get(testo.lower(), testo)
+
+
 def mask_evento(df, nome):
     return _col(df, 'evento').str.contains(nome, na=False)
 
 
 def mask_tiro(df, squadra=None):
-    """Conclusioni vere: esclude i Tiro taggati con Esito='Assist'."""
-    m = mask_evento(df, 'Tiro') & (_col(df, 'esito') != 'Assist')
+    """Conclusioni da gioco: evento 'Tiro' (non Tiro libero, non Punizione, non Assist).
+
+    I tiri fatti sono solo Squadra='Noi'. Ribattuto su Noi = conclusione nostra
+    bloccata; Ribattuto su Loro = conclusione avversaria bloccata da noi.
+    """
+    evento = _col(df, 'evento')
+    m = (evento == 'Tiro') & (_col(df, 'esito') != 'Assist')
     if squadra is not None:
         m = m & (_col(df, 'squadra') == squadra)
     return m
@@ -50,17 +72,19 @@ def mask_gol(df, squadra):
 
 
 def mask_assist(df, squadra='Noi'):
-    """Assist: evento 'Assist' oppure Tiro con Esito='Assist'."""
-    m = (_col(df, 'evento') == 'Assist') | (mask_evento(df, 'Tiro') & (_col(df, 'esito') == 'Assist'))
+    """Assist: evento 'Assist' oppure Tiro (non tiro libero) con Esito='Assist'."""
+    evento = _col(df, 'evento')
+    m = (evento == 'Assist') | ((evento == 'Tiro') & (_col(df, 'esito') == 'Assist'))
     sq = _col(df, 'squadra')
     # Sull'evento Assist la colonna Squadra resta vuota: e' comunque un nostro tag.
     return m & (sq != 'Loro') if squadra == 'Noi' else m & (sq == 'Loro')
 
 
 def mask_parata(df, squadra='Noi'):
-    """Parate del portiere di `squadra`: tiri e punizioni avversarie con Esito='Parata'."""
+    """Parate: Tiro o Punizione avversaria con Esito='Parata' (non i tiri liberi)."""
     avversario = 'Loro' if squadra == 'Noi' else 'Noi'
-    conclusioni = (mask_evento(df, 'Tiro') | mask_evento(df, 'Punizione')) & (_col(df, 'squadra') == avversario)
+    evento = _col(df, 'evento')
+    conclusioni = evento.isin(['Tiro', 'Punizione']) & (_col(df, 'squadra') == avversario)
     return conclusioni & (_col(df, 'esito') == 'Parata')
 
 
@@ -95,11 +119,11 @@ def calcola_attacco(df, by_zona=False):
         df_zona = df[mask_noi & (df['dove'].notnull())].copy()
         stat_keys = {
             'gol_fatti': lambda d: d['evento'].str.contains('Gol', na=False) & (d['squadra'] == 'Noi'),
-            'tiri_totali': lambda d: d['evento'].str.contains('Tiro', na=False),
-            'tiri_in_porta_totali': lambda d: d['evento'].str.contains('Tiro', na=False) & d['esito'].isin(['Parata', 'Gol', 'Palo']),
-            'tiri_fuori': lambda d: d['evento'].str.contains('Tiro', na=False) & (d['esito'] == 'Fuori'),
-            'tiri_ribattuti': lambda d: d['evento'].str.contains('Tiro', na=False) & (d['esito'] == 'Ribattuto'),
-            'palo_traversa': lambda d: d['evento'].str.contains('Tiro', na=False) & (d['esito'] == 'Palo'),
+            'tiri_totali': lambda d: mask_tiro(d),
+            'tiri_in_porta_totali': lambda d: mask_tiro(d) & d['esito'].isin(['Parata', 'Gol', 'Palo']),
+            'tiri_fuori': lambda d: mask_tiro(d) & (d['esito'] == 'Fuori'),
+            'tiri_ribattuti': lambda d: mask_tiro(d) & (d['esito'] == 'Ribattuto'),
+            'palo_traversa': lambda d: mask_tiro(d) & (d['esito'] == 'Palo'),
             'angoli': lambda d: d['evento'].str.contains('Angolo', na=False),
             'laterale': lambda d: d['evento'].str.contains('Laterale', na=False),
         }
@@ -129,11 +153,11 @@ def calcola_difesa(df, by_zona=False):
         df_zona = df[mask_loro & (df['dove'].notnull())].copy()
         stat_keys = {
             'gol_subiti': lambda d: d['evento'].str.contains('Gol', na=False) & (d['squadra'] == 'Loro'),
-            'tiri_totali_subiti': lambda d: d['evento'].str.contains('Tiro', na=False),
-            'tiri_in_porta_totali_subiti': lambda d: d['evento'].str.contains('Tiro', na=False) & d['esito'].isin(['Parata', 'Gol', 'Palo']),
-            'tiri_fuori_loro': lambda d: d['evento'].str.contains('Tiro', na=False) & (d['esito'] == 'Fuori'),
-            'tiri_ribattuti_da_noi': lambda d: d['evento'].str.contains('Tiro', na=False) & (d['esito'] == 'Ribattuto'),
-            'palo_traversa_loro': lambda d: d['evento'].str.contains('Tiro', na=False) & (d['esito'] == 'Palo'),
+            'tiri_totali_subiti': lambda d: mask_tiro(d),
+            'tiri_in_porta_totali_subiti': lambda d: mask_tiro(d) & d['esito'].isin(['Parata', 'Gol', 'Palo']),
+            'tiri_fuori_loro': lambda d: mask_tiro(d) & (d['esito'] == 'Fuori'),
+            'tiri_ribattuti_da_noi': lambda d: mask_tiro(d) & (d['esito'] == 'Ribattuto'),
+            'palo_traversa_loro': lambda d: mask_tiro(d) & (d['esito'] == 'Palo'),
             'angoli_loro': lambda d: d['evento'].str.contains('Angolo', na=False),
             'laterale_loro': lambda d: d['evento'].str.contains('Laterale', na=False),
             'tiri_liberi_subiti': lambda d: d['evento'].str.contains('Tiro libero', na=False),
@@ -252,11 +276,11 @@ def calcola_tipologia_gol(df):
     tipologie note sempre presenti (anche a 0) piu' eventuali nuove trovate nel dato.
     """
     evento = _col(df, 'evento')
-    esito = _col(df, 'esito')
+    esito = _col(df, 'esito').map(_norm_tipologia)
     squadra = _col(df, 'squadra')
 
     tipologie = [t for t in TIPOLOGIE_GOL if t != 'Autogol']
-    for t in sorted(esito[(evento == 'Gol') & (esito != '')].unique()):
+    for t in sorted({v for v in esito[(evento == 'Gol') & (esito != '')].unique()}):
         if t not in tipologie and t != 'Autogol':
             tipologie.append(t)
 
@@ -273,28 +297,36 @@ def calcola_tipologia_gol(df):
 
 # ----------- STATS INDIVIDUALI -----------
 
+def _stat_keys_individuali():
+    """Stessi campi della scheda giocatori: per Chi sul singolo, sul df intero per i totali."""
+    return {
+        'gol_fatti': lambda d: mask_gol(d, 'Noi'),
+        'assist': lambda d: mask_assist(d, 'Noi'),
+        'tiri_totali': lambda d: mask_tiro(d, 'Noi'),
+        'tiri_in_porta_totali': lambda d: mask_tiro(d, 'Noi') & _col(d, 'esito').isin(ESITI_IN_PORTA),
+        'tiri_fuori': lambda d: mask_tiro(d, 'Noi') & (_col(d, 'esito') == 'Fuori'),
+        # Tiro Noi + Ribattuto: conclusione nostra bloccata.
+        'tiri_ribattuti': lambda d: mask_tiro(d, 'Noi') & (_col(d, 'esito') == 'Ribattuto'),
+        'palo_traversa': lambda d: mask_tiro(d, 'Noi') & (_col(d, 'esito') == 'Palo'),
+        'palle_perse': lambda d: mask_evento(d, 'Palla persa'),
+        # Tiro Loro + Ribattuto: conclusione avversaria bloccata da noi (Chi = nostro).
+        'tiri_ribattuti_noi': lambda d: mask_tiro(d, 'Loro') & (_col(d, 'esito') == 'Ribattuto'),
+        'palle_recuperate': lambda d: mask_evento(d, 'Palla recuperata'),
+        'falli_fatti': lambda d: mask_evento(d, 'Fallo') & (_col(d, 'squadra') == 'Noi'),
+        'falli_subiti': lambda d: mask_evento(d, 'Fallo') & (_col(d, 'squadra') == 'Loro'),
+        'ammonizioni': lambda d: mask_evento(d, 'Ammonizione') & (_col(d, 'squadra') == 'Noi'),
+        'espulsioni': lambda d: mask_evento(d, 'Espulsione') & (_col(d, 'squadra') == 'Noi'),
+    }
+
+
+def calcola_stats_squadra_scheda(df):
+    """Totali di squadra con le stesse voci della tabella giocatori, anche senza Chi."""
+    return {k: int(m(df).sum()) for k, m in _stat_keys_individuali().items()}
+
+
 def calcola_stats_individuali(df, by_zona=False):
     def stat_keys_fn():
-        return {
-            # ATTACCO
-            'gol_fatti': lambda d: mask_gol(d, 'Noi'),
-            'assist': lambda d: mask_assist(d, 'Noi'),
-            'tiri_totali': lambda d: mask_tiro(d, 'Noi'),
-            'tiri_in_porta_totali': lambda d: mask_tiro(d, 'Noi') & _col(d, 'esito').isin(ESITI_IN_PORTA),
-            'tiri_fuori': lambda d: mask_tiro(d, 'Noi') & (_col(d, 'esito') == 'Fuori'),
-            'tiri_ribattuti': lambda d: mask_tiro(d, 'Noi') & (_col(d, 'esito') == 'Ribattuto'),
-            'palo_traversa': lambda d: mask_tiro(d, 'Noi') & (_col(d, 'esito') == 'Palo'),
-            # PALLE PERSE (taggate solo per noi: colonna Squadra vuota)
-            'palle_perse': lambda d: mask_evento(d, 'Palla persa'),
-            # DIFESA
-            'tiri_ribattuti_noi': lambda d: mask_tiro(d, 'Loro') & (_col(d, 'esito') == 'Ribattuto'),
-            'palle_recuperate': lambda d: mask_evento(d, 'Palla recuperata'),
-            # FALLI
-            'falli_fatti': lambda d: mask_evento(d, 'Fallo') & (_col(d, 'squadra') == 'Noi'),
-            'falli_subiti': lambda d: mask_evento(d, 'Fallo') & (_col(d, 'squadra') == 'Loro'),
-            'ammonizioni': lambda d: mask_evento(d, 'Ammonizione') & (_col(d, 'squadra') == 'Noi'),
-            'espulsioni': lambda d: mask_evento(d, 'Espulsione') & (_col(d, 'squadra') == 'Noi'),
-        }
+        return _stat_keys_individuali()
 
     if by_zona:
         mask = df['dove'].notnull()
@@ -338,7 +370,11 @@ def calcola_stats_individuali(df, by_zona=False):
         # (resta disponibile per i portieri in calcola_stats_portieri_individuali).
         stats = {}
         chi_series = _col(df, 'chi')
-        giocatori = sorted({c for c in chi_series.unique() if c})
+        portieri = {p.lower() for p in _col(df, 'portiere').unique() if p}
+        giocatori = sorted(
+            {c for c in chi_series.unique() if c},
+            key=lambda n: (1 if n.lower() in portieri else 0, n.lower()),
+        )
 
         for chi in giocatori:
             sub = df[chi_series == chi]
@@ -364,6 +400,57 @@ def calcola_stats_individuali(df, by_zona=False):
         #     stats[chi]['gol_subiti'] = gol_subiti
         # ---------------------------------------------------------------------
         return stats
+
+def _orologio_in_secondi(valore):
+    testo = str(valore or '').strip()
+    if not testo or ':' not in testo:
+        return None
+    try:
+        parti = [float(p) for p in testo.split(':')]
+    except ValueError:
+        return None
+    if len(parti) == 3:
+        return parti[0] * 3600 + parti[1] * 60 + parti[2]
+    if len(parti) == 2:
+        return parti[0] * 60 + parti[1]
+    return None
+
+
+def calcola_minuti_portieri(df):
+    """Minuti col portiere sticky, sullo scan del tempo effettivo (o Position).
+
+    Il campo Portiere e' compilato su (quasi) ogni evento: attribuiamo a ciascun
+    portiere l'intervallo fino all'evento successivo, spezzato per tempo.
+    """
+    if df is None or len(df) == 0:
+        return {}
+    clock = None
+    if 'tempoEffettivo' in df.columns:
+        clock = df['tempoEffettivo'].map(_orologio_in_secondi)
+    if clock is None or clock.isna().all():
+        col_pos = 'posizione' if 'posizione' in df.columns else None
+        if col_pos is None:
+            return {}
+        clock = df[col_pos].map(_orologio_in_secondi)
+    periodo = df['Periodo'] if 'Periodo' in df.columns else pd.Series([''] * len(df), index=df.index)
+    tmp = pd.DataFrame({
+        'p': periodo.values,
+        't': clock.values,
+        'k': _col(df, 'portiere').values,
+    })
+    tmp = tmp.dropna(subset=['t'])
+    acc = {}
+    for _, gruppo in tmp.groupby('p', sort=False):
+        g = gruppo.sort_values('t')
+        times = g['t'].tolist()
+        keepers = g['k'].tolist()
+        for i in range(len(times) - 1):
+            dt = times[i + 1] - times[i]
+            k = keepers[i]
+            if dt > 0 and k:
+                acc[k] = acc.get(k, 0.0) + float(dt)
+    return acc
+
 
 # ----------- STATS PORTIERI -----------
 
@@ -470,6 +557,7 @@ def calcola_kpi_executive(df):
 
         parate = int(mask_parata(df, lato).sum())
         gol_subiti = int(mask_gol(df, 'Loro' if lato == 'Noi' else 'Noi').sum())
+        evento = _col(df, 'evento')
 
         return {
             'gol': gol,
@@ -484,8 +572,11 @@ def calcola_kpi_executive(df):
             'gialli': int((mask_sq & mask_evento(df, 'Ammonizione')).sum()),
             'rossi': int((mask_sq & mask_evento(df, 'Espulsione')).sum()),
             'angoli': int((mask_sq & mask_evento(df, 'Angolo')).sum()),
-            'laterali': int((mask_sq & mask_evento(df, 'Laterale')).sum()),
-            'punizioni': int((mask_sq & mask_evento(df, 'Punizione')).sum()),
+            'laterali': int((mask_sq & (evento == 'Laterale')).sum()),
+            'punizioni': int((mask_sq & (evento == 'Punizione')).sum()),
+            'tiri_liberi': int((mask_sq & (evento == 'Tiro libero')).sum()),
+            'ripartenze': int((mask_sq & (evento == 'Ripartenza')).sum()),
+            'timeout': int((mask_sq & (evento == 'Timeout')).sum()),
             'parate': parate,
             'perc_parate': _pct(parate, parate + gol_subiti),
         }
@@ -597,21 +688,21 @@ def calcola_stats_quartetti(df):
         stats['gol_subiti'] = len(gruppo[(gruppo['evento'].str.contains('Gol', na=False)) & (gruppo['squadra'] == 'Loro')])
         
         # ATTACCO
-        mask_tiro = (gruppo['evento'].str.contains('Tiro', na=False)) & (gruppo['squadra'] == 'Noi')
-        stats['tiri_totali'] = len(gruppo[mask_tiro])
-        stats['tiri_in_porta'] = len(gruppo[mask_tiro & gruppo['esito'].isin(['Parata', 'Gol', 'Palo'])])
-        stats['tiri_fuori'] = len(gruppo[mask_tiro & (gruppo['esito'] == 'Fuori')])
-        stats['tiri_ribattuti'] = len(gruppo[mask_tiro & (gruppo['esito'] == 'Ribattuto')])
-        stats['palo_traversa'] = len(gruppo[mask_tiro & (gruppo['esito'] == 'Palo')])
+        m_tiro = mask_tiro(gruppo, 'Noi')
+        stats['tiri_totali'] = int(m_tiro.sum())
+        stats['tiri_in_porta'] = int((m_tiro & gruppo['esito'].isin(['Parata', 'Gol', 'Palo'])).sum())
+        stats['tiri_fuori'] = int((m_tiro & (gruppo['esito'] == 'Fuori')).sum())
+        stats['tiri_ribattuti'] = int((m_tiro & (gruppo['esito'] == 'Ribattuto')).sum())
+        stats['palo_traversa'] = int((m_tiro & (gruppo['esito'] == 'Palo')).sum())
         stats['angoli'] = len(gruppo[(gruppo['evento'].str.contains('Angolo', na=False)) & (gruppo['squadra'] == 'Noi')])
         stats['laterali'] = len(gruppo[(gruppo['evento'].str.contains('Laterale', na=False)) & (gruppo['squadra'] == 'Noi')])
         
         # DIFESA
-        mask_tiro_loro = (gruppo['evento'].str.contains('Tiro', na=False)) & (gruppo['squadra'] == 'Loro')
-        stats['tiri_subiti'] = len(gruppo[mask_tiro_loro])
-        stats['tiri_in_porta_subiti'] = len(gruppo[mask_tiro_loro & gruppo['esito'].isin(['Parata', 'Gol', 'Palo'])])
-        stats['tiri_fuori_subiti'] = len(gruppo[mask_tiro_loro & (gruppo['esito'] == 'Fuori')])
-        stats['tiri_loro_ribattuti_da_noi'] = len(gruppo[mask_tiro_loro & (gruppo['esito'] == 'Ribattuto')])
+        m_tiro_loro = mask_tiro(gruppo, 'Loro')
+        stats['tiri_subiti'] = int(m_tiro_loro.sum())
+        stats['tiri_in_porta_subiti'] = int((m_tiro_loro & gruppo['esito'].isin(['Parata', 'Gol', 'Palo'])).sum())
+        stats['tiri_fuori_subiti'] = int((m_tiro_loro & (gruppo['esito'] == 'Fuori')).sum())
+        stats['tiri_loro_ribattuti_da_noi'] = int((m_tiro_loro & (gruppo['esito'] == 'Ribattuto')).sum())
         stats['angoli_subiti'] = len(gruppo[(gruppo['evento'].str.contains('Angolo', na=False)) & (gruppo['squadra'] == 'Loro')])
         stats['laterali_subiti'] = len(gruppo[(gruppo['evento'].str.contains('Laterale', na=False)) & (gruppo['squadra'] == 'Loro')])
         
@@ -687,21 +778,21 @@ def calcola_stats_quinto_uomo(df):
         stats['gol_subiti'] = len(gruppo[(gruppo['evento'].str.contains('Gol', na=False)) & (gruppo['squadra'] == 'Loro')])
 
         # ATTACCO
-        mask_tiro = (gruppo['evento'].str.contains('Tiro', na=False)) & (gruppo['squadra'] == 'Noi')
-        stats['tiri_totali'] = len(gruppo[mask_tiro])
-        stats['tiri_in_porta'] = len(gruppo[mask_tiro & gruppo['esito'].isin(['Parata', 'Gol', 'Palo'])])
-        stats['tiri_fuori'] = len(gruppo[mask_tiro & (gruppo['esito'] == 'Fuori')])
-        stats['tiri_ribattuti'] = len(gruppo[mask_tiro & (gruppo['esito'] == 'Ribattuto')])
-        stats['palo_traversa'] = len(gruppo[mask_tiro & (gruppo['esito'] == 'Palo')])
+        m_tiro = mask_tiro(gruppo, 'Noi')
+        stats['tiri_totali'] = int(m_tiro.sum())
+        stats['tiri_in_porta'] = int((m_tiro & gruppo['esito'].isin(['Parata', 'Gol', 'Palo'])).sum())
+        stats['tiri_fuori'] = int((m_tiro & (gruppo['esito'] == 'Fuori')).sum())
+        stats['tiri_ribattuti'] = int((m_tiro & (gruppo['esito'] == 'Ribattuto')).sum())
+        stats['palo_traversa'] = int((m_tiro & (gruppo['esito'] == 'Palo')).sum())
         stats['angoli'] = len(gruppo[(gruppo['evento'].str.contains('Angolo', na=False)) & (gruppo['squadra'] == 'Noi')])
         stats['laterali'] = len(gruppo[(gruppo['evento'].str.contains('Laterale', na=False)) & (gruppo['squadra'] == 'Noi')])
 
         # DIFESA
-        mask_tiro_loro = (gruppo['evento'].str.contains('Tiro', na=False)) & (gruppo['squadra'] == 'Loro')
-        stats['tiri_subiti'] = len(gruppo[mask_tiro_loro])
-        stats['tiri_in_porta_subiti'] = len(gruppo[mask_tiro_loro & gruppo['esito'].isin(['Parata', 'Gol', 'Palo'])])
-        stats['tiri_fuori_subiti'] = len(gruppo[mask_tiro_loro & (gruppo['esito'] == 'Fuori')])
-        stats['tiri_loro_ribattuti_da_noi'] = len(gruppo[mask_tiro_loro & (gruppo['esito'] == 'Ribattuto')])
+        m_tiro_loro = mask_tiro(gruppo, 'Loro')
+        stats['tiri_subiti'] = int(m_tiro_loro.sum())
+        stats['tiri_in_porta_subiti'] = int((m_tiro_loro & gruppo['esito'].isin(['Parata', 'Gol', 'Palo'])).sum())
+        stats['tiri_fuori_subiti'] = int((m_tiro_loro & (gruppo['esito'] == 'Fuori')).sum())
+        stats['tiri_loro_ribattuti_da_noi'] = int((m_tiro_loro & (gruppo['esito'] == 'Ribattuto')).sum())
         stats['angoli_subiti'] = len(gruppo[(gruppo['evento'].str.contains('Angolo', na=False)) & (gruppo['squadra'] == 'Loro')])
         stats['laterali_subiti'] = len(gruppo[(gruppo['evento'].str.contains('Laterale', na=False)) & (gruppo['squadra'] == 'Loro')])
 

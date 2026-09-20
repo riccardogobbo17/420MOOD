@@ -15,6 +15,7 @@ from futsal_analysis.config_supabase import (  # noqa: E402
     TABELLA_EVENTI,
     TABELLA_PARTITE,
     get_supabase_client,
+    parse_in_casa,
 )
 
 CATEGORIA = "Prima Squadra"
@@ -69,12 +70,20 @@ def map_event_row(raw: dict, partita_id: str, fallback_date: str) -> dict:
 
 def list_partite() -> list[dict]:
     sb = get_supabase_client()
-    res = (
-        sb.table(TABELLA_PARTITE)
-        .select("id, avversario, data, categoria, competizione, yt_link")
-        .order("data", desc=True)
-        .execute()
-    )
+    try:
+        res = (
+            sb.table(TABELLA_PARTITE)
+            .select("id, avversario, data, categoria, competizione, yt_link, in_casa")
+            .order("data", desc=True)
+            .execute()
+        )
+    except Exception:
+        res = (
+            sb.table(TABELLA_PARTITE)
+            .select("id, avversario, data, categoria, competizione, yt_link")
+            .order("data", desc=True)
+            .execute()
+        )
     return res.data or []
 
 
@@ -103,10 +112,32 @@ def create_partita(payload: dict) -> dict:
         "competizione": str(payload.get("competizione") or "").strip(),
         "categoria": str(payload.get("categoria") or CATEGORIA).strip() or CATEGORIA,
         "yt_link": yt or None,
+        "in_casa": parse_in_casa(payload.get("in_casa"), True),
     }
     sb = get_supabase_client()
-    sb.table(TABELLA_PARTITE).insert(row).execute()
+    try:
+        sb.table(TABELLA_PARTITE).insert(row).execute()
+    except Exception as exc:
+        if "in_casa" not in str(exc):
+            raise
+        row.pop("in_casa", None)
+        sb.table(TABELLA_PARTITE).insert(row).execute()
+        row["in_casa"] = parse_in_casa(payload.get("in_casa"), True)
+        row["_avviso"] = (
+            "Colonna in_casa assente su partite2627: esegui "
+            "app/scripts/add_in_casa.sql nel SQL editor di Supabase."
+        )
     return row
+
+
+def aggiorna_sede(partita_id: str, in_casa: bool) -> None:
+    if not partita_id:
+        return
+    sb = get_supabase_client()
+    try:
+        sb.table(TABELLA_PARTITE).update({"in_casa": bool(in_casa)}).eq("id", partita_id).execute()
+    except Exception:
+        pass
 
 
 def push_eventi(partita_id: str, events: list[dict], replace: bool, fallback_date: str) -> dict:

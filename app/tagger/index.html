@@ -19,6 +19,10 @@
         <span>Avversario</span>
         <input id="matchName" type="text" placeholder="es. Montegrappa" spellcheck="false" />
       </label>
+      <div class="mode-switch venue-switch" role="tablist" aria-label="Sede">
+        <button type="button" id="venueHome" class="active" data-venue="casa">Casa</button>
+        <button type="button" id="venueAway" data-venue="trasferta">Trasferta</button>
+      </div>
       <label class="field">
         <span>Data</span>
         <input id="matchDate" type="date" />
@@ -53,7 +57,9 @@
             <button type="button" id="btnExportSel">CSV selezionati</button>
             <button type="button" id="btnExportClips">Clip list JSON</button>
             <button type="button" id="btnExportM3u">Playlist M3U</button>
-            <button type="button" id="btnExportFfmpeg">Script ffmpeg</button>
+            <button type="button" id="btnExportVideoSd">Video SD</button>
+            <button type="button" id="btnExportVideoHd">Video HD</button>
+            <button type="button" id="btnExportVideoFhd">Video Full HD</button>
           </div>
         </div>
         <div class="menu" id="dbWrap">
@@ -97,6 +103,10 @@
                 <input id="ytUrl" type="text" placeholder="https://youtube.com/watch?v=..." />
                 <button type="button" id="btnLoadYt">Carica YT</button>
               </div>
+              <label id="localPathRow" class="local-path-row hidden">
+                <span>Percorso sul disco</span>
+                <input id="localPath" type="text" spellcheck="false" placeholder="Se l'export non trova il file: Option+Copia percorso da Finder" />
+              </label>
               <div id="reattachBar" class="hidden">
                 <span>Ricollega il video locale: <strong id="reattachName"></strong></span>
                 <button type="button" class="primary" id="btnReattach">Scegli lo stesso file</button>
@@ -265,7 +275,7 @@
             <li>Fine primo tempo scarica da solo il CSV <em>…_primo-tempo.csv</em> e mette in pausa il crono.</li>
             <li>Fine partita scarica <em>…_finale.csv</em>. Genera PDF usa gli eventi in pagina (serve.py).</li>
             <li><strong>Salva sessione</strong> e autosave vanno in <code>app/tagger/sessioni/</code> come <em>avversario_data.json</em> (si sovrascrive). I CSV finiscono lì. Ctrl+C su serve.py fa un ultimo salvataggio. Al riavvio si riparte da <code>ultima.json</code>.</li>
-            <li>Esporta: CSV tutti / selezionati, clip list JSON, M3U, script ffmpeg. Un upload automatico su YouTube di clip concatenate non è fattibile da browser (servirebbero server, OAuth, re-encode e viola i ToS YT). Per un unico video: ffmpeg in locale e upload manuale.</li>
+            <li>Esporta: CSV tutti / selezionati, clip list JSON, M3U. <strong>Video SD / HD / Full HD</strong> (serve.py) lancia ffmpeg sul file locale o su YouTube, unisce i clip e scarica l'MP4 nella risoluzione scelta.</li>
             <li><strong>Invia a DB</strong> (serve.py): crea o scegli la partita e carica gli eventi su Supabase, come in Admin. Sostituisci gli eventi già presenti per non duplicarli.</li>
             <li><strong>Apri video su altra finestra</strong>: spostala sul secondo schermo e fai Schermo intero. I tasti restano qui. Se il browser blocca il popup, clicca di nuovo il pulsante.</li>
             <li>Trascina i bordi tra video, pannello e tabella per ridimensionare. Il video resta contenuto nella finestra (object-fit).</li>
@@ -362,6 +372,12 @@
         <div class="stack nums">
           <label>Avversario <input id="pushAvversario" type="text" /></label>
           <label>Data <input id="pushData" type="date" /></label>
+          <label>Sede
+            <div class="mode-switch venue-switch" role="tablist" aria-label="Sede partita">
+              <button type="button" id="pushVenueHome" class="active" data-venue="casa">Casa</button>
+              <button type="button" id="pushVenueAway" data-venue="trasferta">Trasferta</button>
+            </div>
+          </label>
           <label>Competizione <input id="pushCompetizione" type="text" value="Campionato" /></label>
           <label>Categoria <input id="pushCategoria" type="text" value="Prima Squadra" /></label>
           <label>Link YouTube <input id="pushYt" type="text" placeholder="opzionale" /></label>

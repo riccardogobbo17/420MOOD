@@ -64,8 +64,9 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .field input { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; font-size: 13px; min-width: 140px; }
 
 .mode-switch { display: flex; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
-.mode-switch button { background: transparent; border: 0; padding: 7px 14px; color: var(--muted); }
+.mode-switch button { background: transparent; border: 0; padding: 6px 12px; color: var(--muted); font-size: 11px; border-radius: 0; }
 .mode-switch button.active { background: var(--accent); color: #fff; }
+.venue-switch button { padding: 6px 10px; }
 
 .clock-wrap { display: flex; flex-direction: column; min-width: 78px; }
 .clock-label { font-size: 10px; color: var(--muted); letter-spacing: 0.08em; }
@@ -97,7 +98,8 @@ button, select {
   background: var(--bg-3);
   border: 1px solid var(--line);
   border-radius: 7px;
-  padding: 6px 10px;
+  padding: 4px 8px;
+  font-size: 11px;
 }
 button:hover { border-color: var(--accent); }
 button.primary { background: var(--accent); border-color: transparent; color: #fff; font-weight: 600; }
@@ -197,36 +199,44 @@ button.danger-ghost:hover { border-color: var(--red); }
 #panelDock { display: none; border-top: 1px solid var(--line); }
 .fold-toggle {
   width: 100%;
-  display: flex; align-items: center; gap: 8px;
+  display: flex; align-items: center; gap: 6px;
   background: transparent; border: 0; border-radius: 0;
-  padding: 6px 10px; color: var(--muted); font-size: 11px;
+  padding: 3px 8px; color: var(--muted); font-size: 9px;
   text-transform: uppercase; letter-spacing: 0.06em;
-  min-height: 28px;
+  min-height: 20px;
 }
 .fold-toggle:hover { border-color: transparent; color: var(--text); }
 .fold-toggle .chevron {
-  display: inline-block; width: 12px; color: var(--accent-2);
-  font-size: 16px; line-height: 1; transition: transform 0.12s ease;
+  display: inline-block; width: 10px; color: var(--accent-2);
+  font-size: 12px; line-height: 1; transition: transform 0.12s ease;
 }
 .fold.open .fold-toggle .chevron { transform: rotate(90deg); }
 .fold-meta {
   margin-left: auto; text-transform: none; letter-spacing: 0;
-  font-size: 11px; color: var(--muted); font-weight: 400;
+  font-size: 9px; color: var(--muted); font-weight: 400;
   max-width: 58%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.fold-body { padding: 6px 10px 8px; }
+.fold-body { padding: 4px 8px 6px; }
 #sourceBar {
-  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
 }
 #sourceBar input {
   min-width: 200px; flex: 1; background: var(--bg); border: 1px solid var(--line);
-  border-radius: 7px; padding: 7px 10px;
+  border-radius: 6px; padding: 4px 8px; font-size: 11px;
+}
+.local-path-row {
+  display: flex; align-items: center; gap: 8px; margin-top: 6px;
+  color: var(--muted); font-size: 10px;
+}
+.local-path-row input {
+  flex: 1; min-width: 160px; background: var(--bg); border: 1px solid var(--line);
+  border-radius: 6px; padding: 4px 8px; font-size: 11px; color: var(--text);
 }
 #reattachBar {
-  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
-  margin-top: 6px; padding: 8px 10px; background: #2a2414;
-  border: 1px solid #5c4e24; border-radius: 8px;
-  color: var(--yellow); font-size: 13px;
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  margin-top: 4px; padding: 5px 8px; background: #2a2414;
+  border: 1px solid #5c4e24; border-radius: 6px;
+  color: var(--yellow); font-size: 11px;
 }
 #dropzone {
   margin: auto;
@@ -238,7 +248,7 @@ button.danger-ghost:hover { border-color: var(--red); }
   max-width: 480px;
   flex: none;
 }
-.or { font-size: 12px; color: var(--muted); }
+.or { font-size: 10px; color: var(--muted); }
 
 #popoutPlaceholder {
   position: absolute; inset: 0; display: grid; place-content: center; gap: 8px;
@@ -290,10 +300,11 @@ button.danger-ghost:hover { border-color: var(--red); }
 }
 
 #videoControls {
-  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  display: flex; align-items: center; gap: 4px; flex-wrap: wrap;
 }
 .vid-time { font-variant-numeric: tabular-nums; }
-.rate { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.rate { display: flex; align-items: center; gap: 5px; font-size: 10px; color: var(--muted); }
+#videoControls select { font-size: 11px; padding: 3px 6px; }
 
 #syncBar { flex: none; }
 #syncBody {
@@ -301,10 +312,10 @@ button.danger-ghost:hover { border-color: var(--red); }
 }
 #syncBody.hidden { display: none !important; }
 .sync-block { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.sync-title { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
-.sync-meta { font-size: 12px; color: var(--text); max-width: 420px; }
-#shiftSec { width: 72px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; }
-.unit { color: var(--muted); font-size: 12px; }
+.sync-title { font-size: 9px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+.sync-meta { font-size: 10px; color: var(--text); max-width: 420px; }
+#shiftSec { width: 64px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; font-size: 11px; }
+.unit { color: var(--muted); font-size: 10px; }
 
 #panel {
   background: var(--bg-2);
@@ -334,14 +345,14 @@ button.danger-ghost:hover { border-color: var(--red); }
   border: 1px solid var(--line);
   background: var(--bg-3);
   border-radius: 6px;
-  padding: 4px 7px 4px 6px;
-  font-size: 11px;
+  padding: 3px 6px 3px 5px;
+  font-size: 10px;
   line-height: 1.15;
-  min-width: 64px;
+  min-width: 58px;
   text-align: left;
 }
 .tag .kbd {
-  display: block; font-size: 9px; color: var(--muted); margin-bottom: 1px;
+  display: block; font-size: 8px; color: var(--muted); margin-bottom: 1px;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 .tag.active, .tag[aria-pressed="true"] { outline: 2px solid var(--accent); }
@@ -384,7 +395,7 @@ button.danger-ghost:hover { border-color: var(--red); }
 }
 #eventsToolbar input[type="search"], #eventsToolbar select, #eventsToolbar button {
   background: var(--bg); border: 1px solid var(--line); border-radius: 6px;
-  padding: 4px 7px; font-size: 11px;
+  padding: 3px 6px; font-size: 10px;
 }
 #eventsToolbar input[type="search"] { min-width: 180px; }
 .filter-types .menu-pop {

@@ -127,6 +127,7 @@ with st.form("nuova_partita"):
     data = st.date_input("Data partita")
     avversario = st.text_input("Avversario")
     competizione = st.text_input("Competizione")
+    sede = st.radio("Sede", ["Casa", "Trasferta"], horizontal=True, index=0)
     # Si lavora solo con la Prima Squadra: la colonna resta a DB ma non e' piu'
     # modificabile dal form (niente U15/U17/U19).
     categoria = CATEGORIA
@@ -138,19 +139,30 @@ with st.form("nuova_partita"):
             st.error("⚠️ Devi inserire almeno data e avversario.")
         else:
             partita_id = to_id_partita(str(data), avversario)
-            # Il link YouTube e' opzionale: se il campo e' vuoto si manda None
-            # (colonna nullable a DB) invece della stringa vuota, cosi' le
-            # pagine a valle possono usare un semplice test di verita'.
             yt_link_pulito = yt_link.strip() if yt_link else ""
-            supabase.table(TABELLA_PARTITE).insert({
+            row = {
                 "id": partita_id,
                 "data": str(data),
                 "avversario": avversario,
                 "competizione": competizione,
                 "categoria": categoria,
-                "yt_link": yt_link_pulito or None
-            }).execute()
-            st.success(f"✅ Partita '{avversario}' inserita con ID {partita_id} nella categoria '{categoria}'")
+                "yt_link": yt_link_pulito or None,
+                "in_casa": sede == "Casa",
+            }
+            try:
+                supabase.table(TABELLA_PARTITE).insert(row).execute()
+            except Exception as exc:
+                if "in_casa" in str(exc):
+                    st.error(
+                        "Manca la colonna `in_casa` su partite2627. "
+                        "Esegui `app/scripts/add_in_casa.sql` nel SQL editor di Supabase e riprova."
+                    )
+                else:
+                    st.error(str(exc))
+            else:
+                st.success(
+                    f"✅ Partita '{avversario}' ({sede.lower()}) inserita con ID {partita_id}"
+                )
 
 # --- SEZIONE 2: Upload CSV eventi ---
 st.header("📂 Carica eventi da CSV")

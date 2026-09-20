@@ -1,5 +1,5 @@
 import streamlit as st
-from futsal_analysis.config_supabase import get_supabase_client, TABELLA_PARTITE
+from futsal_analysis.config_supabase import get_supabase_client, TABELLA_PARTITE, etichetta_sede
 
 st.set_page_config(page_title="Video Partite", layout="wide", page_icon="🎥")
 
@@ -29,7 +29,7 @@ for i in range(0, len(partite), n_cols):
             # Avversario e competizione possono essere nulli a DB: uso 'or ""'
             # per non far esplodere .title() / .capitalize() su None.
             st.markdown(f"### {(partita.get('avversario') or '').title()}")
-            st.write(f"{(partita.get('competizione') or '').capitalize()} — {partita.get('data', '')}")
+            st.write(f"{(partita.get('competizione') or '').capitalize()} — {partita.get('data', '')} · {etichetta_sede(partita.get('in_casa'))}")
             # Il link YouTube e' opzionale: puo' arrivare None o stringa vuota.
             yt_link = (partita.get("yt_link") or "").strip()
             if yt_link:

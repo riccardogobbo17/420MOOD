@@ -56,7 +56,7 @@ st.info(
     "Per i tasti al 100% apri il tagger in una scheda dedicata "
     "(`python app/tagger/serve.py` oppure lo HTML scaricato). "
     "Fine primo tempo scarica da solo il CSV `…_primo-tempo.csv`. "
-    "Genera PDF funziona da `serve.py` (http://127.0.0.1:8765/)."
+    "Genera PDF e Video SD/HD/Full HD funzionano da `serve.py` (http://127.0.0.1:8765/)."
 )
 
 html = standalone_html()

@@ -5,7 +5,7 @@ from matplotlib import cm
 import matplotlib.pyplot as plt
 
 # Moduli locali
-from futsal_analysis.config_supabase import get_supabase_client, TABELLA_PARTITE, TABELLA_EVENTI
+from futsal_analysis.config_supabase import get_supabase_client, TABELLA_PARTITE, TABELLA_EVENTI, etichetta_sede, parse_in_casa
 from futsal_analysis.utils_time import *
 from futsal_analysis.utils_eventi import *
 from futsal_analysis.report_partita import MetaPartita, genera_report_partita
@@ -69,7 +69,7 @@ for i in range(0, len(partite), n_cols):
     for j, partita in enumerate(partite[i:i+n_cols]):
         with cols[j]:
             st.markdown(f"#### {partita['avversario'].title()}")
-            st.write(f"{partita['competizione'].capitalize()} — {partita['data']}")
+            st.write(f"{partita['competizione'].capitalize()} — {partita['data']} · {etichetta_sede(partita.get('in_casa'))}")
             if st.button("Analizza", key=f"btn_{i}_{j}"):
                 st.session_state["partita_scelta"] = partita["id"]
 
@@ -482,11 +482,11 @@ if "Top 5" in tab_names:
             ('tiri_in_porta_totali', 'Tiri in Porta', False),
             ('precisione_tiri', 'Precisione Tiri (%)', True),  # Calcolata: tiri_in_porta / tiri_totali * 100
             ('tiri_fuori', 'Tiri Fuori', False),
-            ('tiri_ribattuti', 'Tiri Ribattuti', False),
+            ('tiri_ribattuti', 'Tiri fatti ribattuti', False),
             ('palo_traversa', 'Palo/Traversa', False),
             ('palle_perse', 'Palle Perse', False),
             ('palle_recuperate', 'Palle Recuperate', False),
-            ('tiri_ribattuti_noi', 'Tiri Ribattuti da Noi', False),
+            ('tiri_ribattuti_noi', 'Tiri subiti ribattuti', False),
             ('falli_fatti', 'Falli Fatti', False),
             ('falli_subiti', 'Falli Subiti', False),
             # ('ammonizioni', 'Ammonizioni', False),
@@ -874,6 +874,7 @@ if st.button("📄 Genera PDF", key="generate_match_pdf"):
                 competizione=str(partita_info.get("competizione", "")),
                 data=str(partita_info.get("data", "")),
                 categoria=str(categoria_attiva),
+                in_casa=parse_in_casa(partita_info.get("in_casa"), True),
             ),
         )
         st.session_state["match_pdf_bytes"] = pdf_bytes

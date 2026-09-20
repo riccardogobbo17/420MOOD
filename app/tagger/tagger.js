@@ -74,8 +74,8 @@
 
   const GLOBAL_SHORTCUTS = [
     ["Spazio", "Play / pausa video"],
-    ["← / →", "−1s / +1s"],
-    ["Shift+← / Shift+→", "−5s / +5s"],
+    ["← / →", "−1s / +1s (e pausa)"],
+    ["Shift+← / Shift+→", "−5s / +5s (e pausa)"],
     ["Shift+I / Shift+O", "In / Out dell'evento"],
     ["Invio", "Play clip evento"],
     ["Canc", "Elimina selezionati"],
@@ -107,6 +107,7 @@
     lastCreated: null,
     matchName: "",
     matchDate: todayInput(),
+    inCasa: true,
     players: [...DEFAULT_PLAYERS],
     keepers: [...DEFAULT_KEEPERS],
     shortcuts: Object.fromEntries(EVENT_DEFS.map((e) => [e.id, e.shortcut])),
@@ -128,6 +129,7 @@
     videoFile: null,
     ytUrl: "",
     localFileName: "",
+    localFilePath: "",
     layout: { panelW: 380 },
     ytPlayer: null,
     ytReady: false,
@@ -307,6 +309,13 @@
     else if (state.ytPlayer) state.ytPlayer.seekTo(t, true);
   }
 
+  function mediaSkip(delta) {
+    if (!hasMedia()) return;
+    state.playlist = null;
+    mediaPause();
+    mediaSeek(getMediaTime() + delta);
+  }
+
   function mediaRate(r) {
     if (popoutMaster()) { postPlayer({ type: "cmd", cmd: "rate", value: r }); return; }
     if (state.videoKind === "file") $("video").playbackRate = r;
@@ -333,6 +342,7 @@
         events: state.events,
         matchName: state.matchName,
         matchDate: state.matchDate,
+        inCasa: state.inCasa !== false,
         players: state.players,
         keepers: state.keepers,
         shortcuts: state.shortcuts,
@@ -353,6 +363,7 @@
         videoKind: state.videoKind,
         ytUrl: state.ytUrl || "",
         localFileName: state.localFileName || "",
+        localFilePath: state.localFilePath || "",
         layout: state.layout,
         liveAccumulated: state.live.running
           ? state.live.accumulated + (Date.now() - state.live.startedAt)
@@ -374,6 +385,7 @@
         events: (dump.events || []).map((e) => ({ ...e, id: e.id || uid() })),
         matchName: dump.matchName || "",
         matchDate: dump.matchDate || todayInput(),
+        inCasa: dump.inCasa !== false,
         players: dump.players || DEFAULT_PLAYERS,
         keepers: dump.keepers || DEFAULT_KEEPERS,
         shortcuts: dump.shortcutsVersion === SHORTCUTS_VERSION
@@ -398,6 +410,7 @@
         videoKind: dump.videoKind || null,
         ytUrl: dump.ytUrl || "",
         localFileName: dump.localFileName || "",
+        localFilePath: dump.localFilePath || "",
         layout: { stageH: null, eventsH: null, panelW: 380, ...(dump.layout || {}) },
       });
       state.live.accumulated = dump.liveAccumulated || 0;
@@ -786,34 +799,63 @@
     toast(`M3U: ${clips.length} clip`);
   }
 
-  function exportFfmpeg() {
+  async function exportWhatsAppVideo(quality) {
     const clips = clipsForExport();
     if (!clips) return;
+    const q = quality === "sd" || quality === "fhd" ? quality : "hd";
+    const qLabel = q === "sd" ? "SD" : q === "fhd" ? "Full HD" : "HD";
+    const isLocal = state.videoKind === "file";
     const src = sourceForExport();
-    const infile = src.kind === "file" ? (src.name || "video.mp4") : "video.mp4";
-    const lines = [
-      "#!/bin/bash",
-      "# Taglia i clip selezionati e li concatena.",
-      "# YouTube: scarica prima il file (es. yt-dlp) e rinominalo, poi lancia lo script.",
-      "# Upload automatico su YouTube non è supportato da questa app.",
-      `IN="${infile.replace(/"/g, '\\"')}"`,
-      "OUT=highlights.mp4",
-      "LIST=$(mktemp)",
-      "trap 'rm -f \"$LIST\" clip_*.mp4' EXIT",
-      "",
-    ];
-    clips.forEach((c) => {
-      const name = `clip_${String(c.n).padStart(3, "0")}.mp4`;
-      lines.push(`ffmpeg -y -ss ${c.startSec.toFixed(2)} -t ${c.durationSec.toFixed(2)} -i "$IN" -c copy "${name}"`);
-      lines.push(`echo "file '${name}'" >> "$LIST"`);
-    });
-    lines.push('ffmpeg -y -f concat -safe 0 -i "$LIST" -c copy "$OUT"');
-    lines.push('echo "Creato $OUT — caricalo a mano su YouTube se serve."');
-    downloadFile(
-      `${state.matchDate || "export"}_${matchSlug()}_ffmpeg.sh`,
-      new Blob([lines.join("\n") + "\n"], { type: "text/x-shellscript" }),
-    );
-    toast(`Script ffmpeg: ${clips.length} clip`);
+    const url = (src.kind === "youtube" && src.url) ? src.url : (state.ytUrl || $("ytUrl")?.value || "").trim();
+    const sourceName = state.localFileName || (state.videoFile && state.videoFile.name) || "";
+    const sourcePath = ($("localPath") && $("localPath").value.trim()) || state.localFilePath || "";
+    if (isLocal && !sourceName && !sourcePath) {
+      toast("Carica un video locale");
+      return;
+    }
+    if (!isLocal && !url) {
+      toast("Carica un video locale o il link YouTube");
+      return;
+    }
+    const videoBtns = ["btnExportVideoSd", "btnExportVideoHd", "btnExportVideoFhd"]
+      .map((id) => $(id)).filter(Boolean);
+    videoBtns.forEach((b) => { b.disabled = true; });
+    toast(isLocal
+      ? `Taglio ${clips.length} clip ${qLabel} dal file locale…`
+      : `Taglio ${clips.length} clip ${qLabel} da YouTube… può richiedere qualche minuto`);
+    try {
+      const filename = `${state.matchDate || "export"}_${matchSlug()}_${q}.mp4`;
+      const clipPayload = clips.map((c) => ({
+        startSec: c.startSec,
+        durationSec: c.durationSec,
+      }));
+      const body = isLocal
+        ? { filename, clips: clipPayload, sourceName, sourcePath, quality: q }
+        : { filename, clips: clipPayload, url, quality: q };
+      const res = await fetch(apiUrl("/api/clips"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) {
+        let msg = `Errore ${res.status}`;
+        try {
+          const j = await res.json();
+          if (j && j.error) msg = j.error;
+        } catch { /* corpo non JSON */ }
+        throw new Error(msg);
+      }
+      downloadFile(filename, await res.blob());
+      toast(`Video ${qLabel} scaricato`);
+    } catch (err) {
+      console.warn(err);
+      const detail = err && err.message ? String(err.message) : "";
+      toast(detail && !/Failed to fetch|NetworkError|Load failed/i.test(detail)
+        ? detail
+        : "Video: avvia python app/tagger/serve.py (serve ffmpeg)");
+    } finally {
+      videoBtns.forEach((b) => { b.disabled = false; });
+    }
   }
 
   function sessionPayload() {
@@ -824,6 +866,7 @@
       events: state.events,
       matchName: state.matchName,
       matchDate: state.matchDate,
+      inCasa: state.inCasa !== false,
       players: state.players,
       keepers: state.keepers,
       shortcuts: state.shortcuts,
@@ -844,6 +887,7 @@
       videoKind: state.videoKind,
       ytUrl: state.ytUrl || "",
       localFileName: state.localFileName || "",
+      localFilePath: state.localFilePath || "",
       layout: state.layout,
       liveAccumulated: state.live.running
         ? state.live.accumulated + (Date.now() - state.live.startedAt)
@@ -909,6 +953,7 @@
       events: (dump.events || []).map((e) => ({ ...e, id: e.id || uid() })),
       matchName: dump.matchName || "",
       matchDate: dump.matchDate || todayInput(),
+      inCasa: dump.inCasa !== false,
       players: dump.players || DEFAULT_PLAYERS,
       keepers: dump.keepers || DEFAULT_KEEPERS,
       shortcuts: dump.shortcutsVersion === SHORTCUTS_VERSION
@@ -933,6 +978,7 @@
       videoKind: dump.videoKind || null,
       ytUrl: dump.ytUrl || "",
       localFileName: dump.localFileName || "",
+      localFilePath: dump.localFilePath || "",
       layout: { stageH: null, eventsH: null, panelW: 380, ...(dump.layout || {}) },
     });
     state.live.accumulated = dump.liveAccumulated || 0;
@@ -1143,6 +1189,8 @@
         body: JSON.stringify({
           csv: csvText(),
           avversario: state.matchName || "Avversario",
+          in_casa: state.inCasa !== false,
+          solo_copertina: state.mode === "live",
         }),
       });
       if (!res.ok) {
@@ -1559,6 +1607,22 @@
     if (state.mode === "video") renderVideoSource();
   }
 
+  function renderVenue() {
+    const casa = state.inCasa !== false;
+    for (const id of ["venueHome", "pushVenueHome"]) {
+      if ($(id)) $(id).classList.toggle("active", casa);
+    }
+    for (const id of ["venueAway", "pushVenueAway"]) {
+      if ($(id)) $(id).classList.toggle("active", !casa);
+    }
+  }
+
+  function setInCasa(casa) {
+    state.inCasa = !!casa;
+    persist();
+    renderVenue();
+  }
+
   function applyLayout() {
     const app = $("app");
     const pane = $("eventsPane");
@@ -1632,6 +1696,7 @@
   function renderAll() {
     $("matchName").value = state.matchName;
     $("matchDate").value = state.matchDate;
+    renderVenue();
     renderMode();
     renderPanel();
     renderTable();
@@ -1712,12 +1777,12 @@
     }
     if (ev.key === "ArrowLeft") {
       ev.preventDefault();
-      if (hasMedia()) mediaSeek(getMediaTime() - (ev.shiftKey ? 5 : 1));
+      mediaSkip(ev.shiftKey ? -5 : -1);
       return;
     }
     if (ev.key === "ArrowRight") {
       ev.preventDefault();
-      if (hasMedia()) mediaSeek(getMediaTime() + (ev.shiftKey ? 5 : 1));
+      mediaSkip(ev.shiftKey ? 5 : 1);
       return;
     }
     if (ev.key === "ArrowUp") { ev.preventDefault(); moveSelection(-1); return; }
@@ -1790,6 +1855,12 @@
     $("dropzone").classList.toggle("hidden", fileReady || ytReady || needFile);
     $("mediaWrap").classList.toggle("hidden", !fileReady && !ytReady);
     $("reattachBar").classList.toggle("hidden", !needFile);
+    if ($("localPathRow")) {
+      $("localPathRow").classList.toggle("hidden", state.videoKind !== "file");
+    }
+    if ($("localPath") && document.activeElement !== $("localPath")) {
+      $("localPath").value = state.localFilePath || "";
+    }
     if (needFile) $("reattachName").textContent = state.localFileName;
     if (state.ytUrl && $("ytUrl") && document.activeElement !== $("ytUrl")) {
       $("ytUrl").value = state.ytUrl;
@@ -1823,6 +1894,8 @@
     state.videoUrl = URL.createObjectURL(file);
     state.videoKind = "file";
     state.localFileName = file.name || "video.mp4";
+    const base = String(state.localFilePath || "").replace(/\\/g, "/").split("/").pop();
+    if (base && base !== state.localFileName) state.localFilePath = "";
     state.ytUrl = "";
     const v = $("video");
     v.src = state.videoUrl;
@@ -1864,6 +1937,7 @@
     state.videoKind = "youtube";
     state.ytUrl = canonical;
     state.localFileName = "";
+    state.localFilePath = "";
     state.mode = "video";
     $("ytUrl").value = canonical;
     persist();
@@ -2045,6 +2119,7 @@
         opt.dataset.competizione = p.competizione || "";
         opt.dataset.categoria = p.categoria || "Prima Squadra";
         opt.dataset.yt = p.yt_link || "";
+        opt.dataset.inCasa = p.in_casa === false ? "0" : "1";
         sel.appendChild(opt);
       }
       setPushStatus(`Trovate ${(data.partite || []).length} partite su ${data.tables ? data.tables.partite : "DB"}`, "ok");
@@ -2074,6 +2149,18 @@
     $("pushAvversario").value = state.matchName || "";
     $("pushData").value = state.matchDate || todayInput();
     $("pushYt").value = state.ytUrl || "";
+    renderVenue();
+  }
+
+  function partitaPayloadFromForm() {
+    return {
+      data: $("pushData").value,
+      avversario: $("pushAvversario").value.trim(),
+      competizione: $("pushCompetizione").value.trim(),
+      categoria: $("pushCategoria").value.trim() || "Prima Squadra",
+      yt_link: $("pushYt").value.trim(),
+      in_casa: state.inCasa !== false,
+    };
   }
 
   function togglePush(on) {
@@ -2086,13 +2173,7 @@
   }
 
   async function createPartitaFromForm() {
-    const body = {
-      data: $("pushData").value,
-      avversario: $("pushAvversario").value.trim(),
-      competizione: $("pushCompetizione").value.trim(),
-      categoria: $("pushCategoria").value.trim() || "Prima Squadra",
-      yt_link: $("pushYt").value.trim(),
-    };
+    const body = partitaPayloadFromForm();
     setPushStatus("Creo la partita…");
     const res = await fetch(apiUrl("/api/partite"), {
       method: "POST",
@@ -2118,13 +2199,7 @@
     setPushStatus("Invio in corso…");
     try {
       let partitaId = $("pushPartita").value;
-      const create = (!partitaId) ? {
-        data: $("pushData").value,
-        avversario: $("pushAvversario").value.trim(),
-        competizione: $("pushCompetizione").value.trim(),
-        categoria: $("pushCategoria").value.trim() || "Prima Squadra",
-        yt_link: $("pushYt").value.trim(),
-      } : null;
+      const create = (!partitaId) ? partitaPayloadFromForm() : null;
       if (create && (!create.data || !create.avversario)) {
         throw new Error("Per una nuova partita servono data e avversario");
       }
@@ -2136,6 +2211,7 @@
           create,
           replace: $("pushReplace").checked,
           data: $("pushData").value || state.matchDate,
+          in_casa: state.inCasa !== false,
           events: rows,
         }),
       });
@@ -2248,6 +2324,8 @@
   function bind() {
     $("modeLive").onclick = () => { state.mode = "live"; persist(); renderMode(); };
     $("modeVideo").onclick = () => { state.mode = "video"; persist(); renderMode(); };
+    $("venueHome").onclick = () => setInCasa(true);
+    $("venueAway").onclick = () => setInCasa(false);
     $("matchName").oninput = () => { state.matchName = $("matchName").value; persist(); };
     $("matchDate").oninput = () => { state.matchDate = $("matchDate").value; persist(); };
 
@@ -2301,7 +2379,9 @@
     };
     $("btnExportClips").onclick = () => { closeMenus(); exportClipJson(); };
     $("btnExportM3u").onclick = () => { closeMenus(); exportM3u(); };
-    $("btnExportFfmpeg").onclick = () => { closeMenus(); exportFfmpeg(); };
+    $("btnExportVideoSd").onclick = () => { closeMenus(); exportWhatsAppVideo("sd"); };
+    $("btnExportVideoHd").onclick = () => { closeMenus(); exportWhatsAppVideo("hd"); };
+    $("btnExportVideoFhd").onclick = () => { closeMenus(); exportWhatsAppVideo("fhd"); };
     $("btnPdf").onclick = () => { closeMenus(); generatePdf(); };
     $("btnPushDb").onclick = () => { closeMenus(); togglePush(true); };
     $("btnClosePush").onclick = () => togglePush(false);
@@ -2312,6 +2392,8 @@
       }).catch((err) => setPushStatus(String(err.message || err), "err"));
     };
     $("btnDoPush").onclick = () => pushToSupabase();
+    if ($("pushVenueHome")) $("pushVenueHome").onclick = () => setInCasa(true);
+    if ($("pushVenueAway")) $("pushVenueAway").onclick = () => setInCasa(false);
     $("pushPartita").onchange = () => {
       const opt = $("pushPartita").selectedOptions[0];
       if (opt && opt.value) {
@@ -2320,6 +2402,7 @@
         $("pushCompetizione").value = opt.dataset.competizione || "";
         $("pushCategoria").value = opt.dataset.categoria || "Prima Squadra";
         $("pushYt").value = opt.dataset.yt || "";
+        setInCasa(opt.dataset.inCasa !== "0");
       } else {
         fillPushFormFromSession();
       }
@@ -2479,6 +2562,14 @@
     $("fileVideo").onchange = (e) => { const f = e.target.files[0]; if (f) loadVideoFile(f); e.target.value = ""; };
     $("btnLoadYt").onclick = () => loadYoutube($("ytUrl").value);
     $("ytUrl").addEventListener("keydown", (e) => { if (e.key === "Enter") loadYoutube($("ytUrl").value); });
+    if ($("localPath")) {
+      const savePath = () => {
+        state.localFilePath = $("localPath").value.trim();
+        persist();
+      };
+      $("localPath").addEventListener("change", savePath);
+      $("localPath").addEventListener("blur", savePath);
+    }
     $("btnChangeVideo").onclick = () => {
       state.sourceOpen = true;
       persist();
@@ -2500,10 +2591,10 @@
     }
 
     $("btnPlay").onclick = () => isMediaPlaying() ? mediaPause() : mediaPlay();
-    $("btnSkipBack").onclick = () => mediaSeek(getMediaTime() - 1);
-    $("btnSkipFwd").onclick = () => mediaSeek(getMediaTime() + 1);
-    $("btnSkipBack5").onclick = () => mediaSeek(getMediaTime() - 5);
-    $("btnSkipFwd5").onclick = () => mediaSeek(getMediaTime() + 5);
+    $("btnSkipBack").onclick = () => mediaSkip(-1);
+    $("btnSkipFwd").onclick = () => mediaSkip(1);
+    $("btnSkipBack5").onclick = () => mediaSkip(-5);
+    $("btnSkipFwd5").onclick = () => mediaSkip(5);
     $("playbackRate").onchange = () => mediaRate(Number($("playbackRate").value));
     $("btnSetIn").onclick = () => setInOut("in");
     $("btnSetOut").onclick = () => setInOut("out");
