@@ -32,7 +32,7 @@ def calcola_report_zona(df):
 
     # Definisci maschere metriche per sezioni squadra
     def build_metrics_attacco(df):
-        mask_tiro_noi = (df['evento'].str.contains('Tiro', na=False)) & (df['squadra'] == 'Noi')
+        mask_tiro_noi = mask_tiro(df, 'Noi')
         mask_gol_noi = (df['evento'].str.contains('Gol', na=False)) & (df['squadra'] == 'Noi')
         return {
             'gol_fatti': df[mask_gol_noi],
@@ -49,7 +49,7 @@ def calcola_report_zona(df):
         }
 
     def build_metrics_difesa(df):
-        mask_tiro_loro = (df['evento'].str.contains('Tiro', na=False)) & (df['squadra'] == 'Loro')
+        mask_tiro_loro = mask_tiro(df, 'Loro')
         mask_gol_loro = (df['evento'].str.contains('Gol', na=False)) & (df['squadra'] == 'Loro')
         return {
             'gol_subiti': df[mask_gol_loro],
@@ -90,15 +90,15 @@ def calcola_report_zona(df):
         return {
             # ATTACCO
             'gol_fatti': lambda d: d['evento'].str.contains('Gol', na=False) & (d['squadra'] == 'Noi'),
-            'tiri_totali': lambda d: d['evento'].str.contains('Tiro', na=False) & (d['squadra'] == 'Noi'),
-            'tiri_in_porta_totali': lambda d: d['evento'].str.contains('Tiro', na=False) & (d['squadra'] == 'Noi') & d['esito'].isin(['Parata', 'Gol', 'Palo']),
-            'tiri_fuori': lambda d: d['evento'].str.contains('Tiro', na=False) & (d['squadra'] == 'Noi') & (d['esito'] == 'Fuori'),
-            'tiri_ribattuti': lambda d: d['evento'].str.contains('Tiro', na=False) & (d['squadra'] == 'Noi') & (d['esito'] == 'Ribattuto'),
-            'palo_traversa': lambda d: d['evento'].str.contains('Tiro', na=False) & (d['squadra'] == 'Noi') & (d['esito'] == 'Palo'),
+            'tiri_totali': lambda d: mask_tiro(d, 'Noi'),
+            'tiri_in_porta_totali': lambda d: mask_tiro(d, 'Noi') & d['esito'].isin(['Parata', 'Gol', 'Palo']),
+            'tiri_fuori': lambda d: mask_tiro(d, 'Noi') & (d['esito'] == 'Fuori'),
+            'tiri_ribattuti': lambda d: mask_tiro(d, 'Noi') & (d['esito'] == 'Ribattuto'),
+            'palo_traversa': lambda d: mask_tiro(d, 'Noi') & (d['esito'] == 'Palo'),
             # PALLE PERSE
             'palle_perse': lambda d: d['evento'].str.contains('Palla persa', na=False),
             # DIFESA
-            'tiri_ribattuti_noi': lambda d: d['evento'].str.contains('Tiro', na=False) & (d['squadra'] == 'Loro') & (d['esito'] == 'Ribattuto'),
+            'tiri_ribattuti_noi': lambda d: mask_tiro(d, 'Loro') & (d['esito'] == 'Ribattuto'),
             'palle_recuperate': lambda d: d['evento'].str.contains('Palla recuperata', na=False),
             # FALLI
             'falli_fatti': lambda d: d['evento'].str.contains('Fallo', na=False) & (d['squadra'] == 'Noi'),
